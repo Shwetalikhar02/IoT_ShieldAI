@@ -14,18 +14,43 @@ export function normalizeApiUrl(u) {
 
 const BUILD_API_URL = normalizeApiUrl(import.meta.env.VITE_API_URL)
 
-/** Backend base URL: a value saved from the sign-in page wins over the one baked in at build time. '' = same origin. */
-export const getApiUrl = () => {
+/**
+ * Backend address discovered at runtime from the hosting platform (Vercel function /api/config, which
+ * reads BACKEND_URL). Used only when neither the sign-in page nor the build set an address.
+ */
+let RUNTIME_API_URL = ''
+let discovery = null
+export function discoverApiUrl() {
+  if (!discovery) {
+    discovery = (async () => {
+      if (BUILD_API_URL || storedApiUrl()) return
+      try {
+        const res = await fetch('/api/config', { headers: { Accept: 'application/json' } })
+        if (!(res.headers.get('content-type') || '').includes('json')) return
+        const cfg = await res.json()
+        const u = normalizeApiUrl(cfg?.backendUrl)
+        if (u && u !== window.location.origin) RUNTIME_API_URL = u
+      } catch {
+        /* not on a host with the config function: same-origin API (dev proxy, single container) */
+      }
+    })()
+  }
+  return discovery
+}
+const storedApiUrl = () => {
   try {
-    return normalizeApiUrl(localStorage.getItem(API_KEY)) || BUILD_API_URL
+    return normalizeApiUrl(localStorage.getItem(API_KEY))
   } catch {
-    return BUILD_API_URL
+    return ''
   }
 }
-export const buildApiUrl = () => BUILD_API_URL
+
+/** Backend base URL: sign-in page override > build-time VITE_API_URL > runtime BACKEND_URL. '' = same origin. */
+export const getApiUrl = () => storedApiUrl() || BUILD_API_URL || RUNTIME_API_URL
+export const buildApiUrl = () => BUILD_API_URL || RUNTIME_API_URL
 export const setApiUrl = (u) => {
   const n = normalizeApiUrl(u)
-  if (n && n !== BUILD_API_URL) localStorage.setItem(API_KEY, n)
+  if (n && n !== buildApiUrl()) localStorage.setItem(API_KEY, n)
   else localStorage.removeItem(API_KEY)
   window.dispatchEvent(new Event('shieldai:api-changed'))
   return n
@@ -34,6 +59,18 @@ const describeBase = (base) => base || window.location.origin
 
 export const getToken = () => localStorage.getItem(TOKEN_KEY)
 export const setToken = (t) => (t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY))
+
+function notTheApi(method, path, status) {
+  const base = getApiUrl()
+  const where = `${method} ${base || window.location.origin}${path}`
+  const what = status === 405 ? '405 Method Not Allowed' : status === 404 ? '404 Not Found' : `status ${status}`
+  return new ApiError(
+    status || 0,
+    base
+      ? `${where} returned ${what} from a server that is not the IoT ShieldAI API. The backend address is wrong: fix it under "Server" below.`
+      : `${where} returned ${what}: this site has no backend connected (the web host answered instead). Enter your backend URL under "Server" below, or set BACKEND_URL in the hosting settings.`,
+  )
+}
 
 export class ApiError extends Error {
   constructor(status, message) {
@@ -52,6 +89,7 @@ async function request(method, path, body, { form } = {}) {
     headers['Content-Type'] = 'application/json'
     payload = JSON.stringify(body)
   }
+  await discoverApiUrl()
   let res
   try {
     res = await fetch(`${getApiUrl()}${path}`, { method, headers, body: payload })
@@ -59,24 +97,18 @@ async function request(method, path, body, { form } = {}) {
     throw new ApiError(0, `Cannot reach the IoT ShieldAI server at ${describeBase(getApiUrl())}. It may be starting up (free hosting sleeps when idle; wait a minute and retry) or the address is wrong.`)
   }
   const isJson = (res.headers.get('content-type') || '').includes('json')
-  const data = isJson ? await res.json() : await res.text()
-  if (!isJson) {
-    // Something other than the IoT ShieldAI API answered: usually the static host (Vercel) because no backend
-    // address is configured, or a wrong backend address.
-    const base = getApiUrl()
-    throw new ApiError(
-      res.status || 0,
-      base
-        ? `The server at ${base} answered ${res.status} but is not the IoT ShieldAI API. Check the backend address under "Server" below.`
-        : `This site has no backend configured (${window.location.origin} answered ${res.status}). Enter your backend URL under "Server" below, or set VITE_API_URL and redeploy.`,
-    )
-  }
+  const data = isJson ? await res.json().catch(() => null) : await res.text()
+  // Every IoT ShieldAI API response is JSON, and every API error carries {"error": "<message>"}.
+  // Anything else (HTML, plain text, 405 Method Not Allowed, a JSON error of another shape) came from
+  // a different server: usually the static host because the backend address is missing or wrong.
+  const fromApi = isJson && data !== null && (res.ok || typeof data.error === 'string')
+  if (!fromApi) throw notTheApi(method, path, res.status)
   if (!res.ok) {
     if (res.status === 401 && token) {
       setToken(null)
       window.dispatchEvent(new Event('shieldai:logout'))
     }
-    throw new ApiError(res.status, (isJson && data.error) || `Request failed (${res.status})`)
+    throw new ApiError(res.status, data.error)
   }
   return data
 }

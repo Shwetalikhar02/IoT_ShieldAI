@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Server, CheckCircle2, AlertTriangle, XCircle, Loader2 } from 'lucide-react'
-import { checkApi, getApiUrl, setApiUrl, buildApiUrl, normalizeApiUrl } from '../api/client'
+import { checkApi, getApiUrl, setApiUrl, buildApiUrl, normalizeApiUrl, discoverApiUrl } from '../api/client'
 
 const STATE = {
   checking: { icon: Loader2, cls: 'text-slate-400 animate-spin', label: 'Checking…' },
@@ -25,7 +25,12 @@ export default function ServerStatus() {
     return r
   }
   useEffect(() => {
-    probe(base)
+    // the hosting platform may tell us the backend address at runtime (BACKEND_URL)
+    discoverApiUrl().then(() => {
+      setBase(getApiUrl())
+      setDraft(getApiUrl())
+      probe(getApiUrl())
+    })
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = async (e) => {
