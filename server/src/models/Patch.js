@@ -34,6 +34,9 @@ const patchSchema = new mongoose.Schema(
       default: 'queued',
     },
     applied: { type: Boolean, default: false },
+    baseSha: String, // content hash of the file this patch was generated against
+    commitSha: String, // content hash written to the patched tree (compare-and-swap)
+    commitRev: Number,
     verification: { type: mongoose.Schema.Types.ObjectId, ref: 'Verification' },
     explanation: { type: mongoose.Schema.Types.ObjectId, ref: 'Explanation' },
     error: String,

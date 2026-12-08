@@ -1,5 +1,6 @@
-# Infrastructure for local development:  docker compose up -d mongo redis && docker compose build sandbox
-# Full stack in containers (API + built client on :4000):  docker compose --profile full up --build
+# Local development infrastructure:   docker compose up -d mongo redis   (+ docker compose build sandbox)
+# Full distributed stack (API + built client on :4000, 3 workers):
+#   docker compose --profile full up --build --scale worker=3
 services:
   mongo:
     image: mongo:7
@@ -13,7 +14,7 @@ services:
     restart: unless-stopped
 
   # Verification sandbox image (compilers, sanitizers, cppcheck, flawfinder, clang-tidy).
-  # Built only; the API starts throw-away containers from it with --network none.
+  # Built only; with SANDBOX_MODE=docker the workers start throw-away containers from it with --network none.
   sandbox:
     build: ./sandbox
     image: iot-shieldai-sandbox:latest
@@ -21,15 +22,19 @@ services:
     network_mode: none
     command: ["true"]
 
+  # API: HTTP + Socket.io, enqueues jobs. Shares MongoDB (metadata, GridFS objects, leases, node
+  # registry) and Redis (BullMQ queues, Socket.io event bus) with the workers; no shared disk.
   api:
     build:
       context: .
       dockerfile: server/Dockerfile
     profiles: ["full"]
     ports: ["4000:4000"]
-    environment:
+    environment: &common
+      ROLE: api
       MONGO_URI: mongodb://mongo:27017/iot_shieldai
       REDIS_URL: redis://redis:6379
+      OBJECT_STORE: gridfs
       JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
       CLIENT_URL: http://localhost:4000
       SANDBOX_MODE: local
@@ -37,6 +42,22 @@ services:
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-deepseek-coder:6.7b}
     depends_on: [mongo, redis]
+    restart: unless-stopped
+
+  # Workers: scan, repair and sandboxed verification. Scale horizontally with --scale worker=N.
+  worker:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    profiles: ["full"]
+    environment:
+      <<: *common
+      ROLE: worker
+      SEED_ON_START: "false"
+      SCAN_CONCURRENCY: "1"
+      REPAIR_CONCURRENCY: "1"
+    depends_on: [mongo, redis]
+    restart: unless-stopped
 
 volumes:
   mongo-data:

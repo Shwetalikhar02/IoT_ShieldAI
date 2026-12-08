@@ -5,7 +5,7 @@
 import crypto from 'node:crypto'
 import { Device, Deployment, Project } from '../../models/index.js'
 import { emitFleet } from '../../socket.js'
-import { patchedDir, zipDir } from '../storage.js'
+import { zipTree } from '../store/trees.js'
 import { logger } from '../../utils/logger.js'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -82,7 +82,7 @@ async function runOta(dep, device, bundle) {
 export async function startDeployment({ project, patch, deviceIds, user }) {
   const devices = await Device.find(deviceIds?.length ? { _id: { $in: deviceIds } } : {})
   if (!devices.length) throw new Error('No devices selected')
-  const bundle = await zipDir(patchedDir(project._id))
+  const bundle = await zipTree(project.patchedTree)
   const checksum = crypto.createHash('sha256').update(bundle).digest('hex')
   const deps = []
   let toVersion = project.firmwareVersion

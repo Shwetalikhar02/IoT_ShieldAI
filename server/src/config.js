@@ -17,6 +17,11 @@ export const config = {
   jwtSecret: env.JWT_SECRET || 'dev-only-insecure-secret-change-me',
   jwtExpiresIn: env.JWT_EXPIRES_IN || '7d',
   redisUrl: env.REDIS_URL || '',
+  // all = API + workers in one process; api = HTTP/Socket.io only; worker = job consumer only (needs Redis)
+  role: ['api', 'worker'].includes(env.ROLE) ? env.ROLE : 'all',
+  // gridfs = shared object store in MongoDB (multi-node safe); fs = local disk (single node)
+  objectStore: env.OBJECT_STORE === 'fs' ? 'fs' : 'gridfs',
+  workers: { scan: num(env.SCAN_CONCURRENCY, 2), repair: num(env.REPAIR_CONCURRENCY, 2) },
   // Allowed browser origins (comma separated). Entries may use * wildcards, e.g. https://iot-shield-ai-*.vercel.app
   clientUrl: (env.CLIENT_URL || 'http://localhost:5173,https://iot-shield-ai.vercel.app')
     .split(',')

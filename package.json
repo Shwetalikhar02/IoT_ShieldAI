@@ -13,7 +13,8 @@
     "seed": "npm --prefix server run seed",
     "test": "npm --prefix server test",
     "smoke": "npm --prefix server run smoke",
-    "benchmark": "npm --prefix server run benchmark"
+    "benchmark": "npm --prefix server run benchmark",
+    "loadtest": "npm --prefix server run loadtest"
   },
   "devDependencies": {
     "concurrently": "^9.1.0"

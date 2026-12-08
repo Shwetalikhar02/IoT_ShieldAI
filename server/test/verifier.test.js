@@ -8,7 +8,7 @@ import os from 'node:os'
 process.env.STORAGE_DIR = await fs.mkdtemp(path.join(os.tmpdir(), 'shield-test-'))
 process.env.SANDBOX_MODE = 'local'
 const { verifyCandidate } = await import('../src/services/verifier/index.js')
-const { originalDir, patchedDir, copyDir } = await import('../src/services/storage.js')
+
 
 const SRC = `#include <stdio.h>
 #include <string.h>
@@ -27,14 +27,14 @@ int main(int argc, char **argv) {
 const finding = { line: 6, cwe: 'CWE-121', function: 'greet', snippet: 'strcpy(buf, name);', file: 'main.c' }
 const project = { _id: 'unit-verify' }
 
+let root
 before(async () => {
-  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'shield-src-'))
-  await fs.writeFile(path.join(tmp, 'main.c'), SRC)
-  await copyDir(tmp, originalDir(project._id))
-  await copyDir(tmp, patchedDir(project._id))
+  // a snapshot directory, as checkout() produces (originalRoot === beforeRoot before any fix)
+  root = await fs.mkdtemp(path.join(os.tmpdir(), 'shield-src-'))
+  await fs.writeFile(path.join(root, 'main.c'), SRC)
 })
 
-const run = (candidateContent) => verifyCandidate({ project, finding, file: 'main.c', beforeContent: SRC, candidateContent })
+const run = (candidateContent) => verifyCandidate({ project, finding, file: 'main.c', beforeContent: SRC, candidateContent, originalRoot: root, beforeRoot: root })
 
 test('good patch passes all checks', async () => {
   const v = await run(SRC.replace('strcpy(buf, name);', "strncpy(buf, name, sizeof(buf) - 1);\n    buf[sizeof(buf) - 1] = '\\0';"))

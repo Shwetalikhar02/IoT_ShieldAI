@@ -10,12 +10,15 @@
     "seed": "node src/seed.js",
     "test": "node --test test/*.test.js",
     "smoke": "node scripts/smoke.mjs",
-    "benchmark": "node scripts/benchmark.mjs"
+    "benchmark": "node scripts/benchmark.mjs",
+    "loadtest": "node scripts/loadtest.mjs"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
+    "@socket.io/redis-adapter": "^8.3.0",
+    "@socket.io/redis-emitter": "^5.1.0",
     "adm-zip": "^0.6.1",
     "bcryptjs": "^3.0.3",
     "bullmq": "^6.7.13",
