@@ -1,0 +1,25 @@
+# Render blueprint: API (Docker, bundles gcc/cppcheck/flawfinder/clang-tidy, local sandbox mode).
+# Frontend goes to Vercel (client/), with VITE_API_URL pointing at this service.
+services:
+  - type: web
+    name: iot-shieldai-api
+    runtime: docker
+    dockerfilePath: ./server/Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: MONGO_URI
+        sync: false        # MongoDB Atlas connection string
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CLIENT_URL
+        sync: false        # e.g. https://iot-shieldai.vercel.app
+      - key: REDIS_URL
+        sync: false        # optional; in-process queue is used when empty
+      - key: LLM_PROVIDER
+        value: openai
+      - key: LLM_API_URL
+        sync: false
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_MODEL
+        value: deepseek-coder:6.7b

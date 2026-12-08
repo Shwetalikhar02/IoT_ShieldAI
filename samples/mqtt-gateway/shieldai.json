@@ -1,0 +1,102 @@
+{
+  "name": "MQTT Edge Gateway",
+  "description": "Demo IoT gateway firmware with planted CWE-121/120/134/798/190/416 bugs",
+  "build": {
+    "language": "c",
+    "sources": [
+      "src/*.c"
+    ],
+    "includes": [
+      "include"
+    ],
+    "flags": [
+      "-std=gnu11"
+    ]
+  },
+  "tests": [
+    {
+      "name": "connect + publish",
+      "kind": "valid",
+      "stdin": "CONNECT sensor-01\nPUBLISH home/livingroom/temp 21.5\nCLOSE\nQUIT\n"
+    },
+    {
+      "name": "publish json payload",
+      "kind": "valid",
+      "stdin": "CONNECT thermo-7\nPUBLISH plant/line3/status {\"ok\":true,\"rpm\":1200}\nQUIT\n"
+    },
+    {
+      "name": "publish before connect",
+      "kind": "valid",
+      "stdin": "PUBLISH a/b hello\nQUIT\n"
+    },
+    {
+      "name": "wrong admin password",
+      "kind": "valid",
+      "stdin": "AUTH letmein\nQUIT\n"
+    },
+    {
+      "name": "config set",
+      "kind": "valid",
+      "stdin": "SET interval 30\nSET broker 10.0.0.5\nQUIT\n"
+    },
+    {
+      "name": "telemetry batch",
+      "kind": "valid",
+      "stdin": "TELEMETRY 3 7\nTELEMETRY 8 100\nQUIT\n"
+    },
+    {
+      "name": "session close",
+      "kind": "valid",
+      "stdin": "CONNECT node-42\nCLOSE\nQUIT\n"
+    },
+    {
+      "name": "exploit: oversized MQTT topic (stack overflow)",
+      "kind": "exploit",
+      "targets": [
+        "CWE-121",
+        "CWE-120"
+      ],
+      "stdin": "CONNECT attacker\nPUBLISH AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA x\nQUIT\n"
+    },
+    {
+      "name": "exploit: oversized payload into log line",
+      "kind": "exploit",
+      "targets": [
+        "CWE-120"
+      ],
+      "stdin": "CONNECT attacker\nPUBLISH t/x AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nQUIT\n"
+    },
+    {
+      "name": "exploit: format string payload",
+      "kind": "exploit",
+      "targets": [
+        "CWE-134"
+      ],
+      "stdin": "CONNECT attacker\nPUBLISH t/x %s%s%s%s%s%s%s%s%n\nQUIT\n"
+    },
+    {
+      "name": "exploit: oversized config value",
+      "kind": "exploit",
+      "targets": [
+        "CWE-120"
+      ],
+      "stdin": "SET hostname AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nQUIT\n"
+    },
+    {
+      "name": "exploit: integer wrap in telemetry batch",
+      "kind": "exploit",
+      "targets": [
+        "CWE-190"
+      ],
+      "stdin": "TELEMETRY 4097 1\nQUIT\n"
+    },
+    {
+      "name": "exploit: use-after-free on debug close",
+      "kind": "exploit",
+      "targets": [
+        "CWE-416"
+      ],
+      "stdin": "CONNECT node-9\nDEBUG\nCLOSE\nQUIT\n"
+    }
+  ]
+}
