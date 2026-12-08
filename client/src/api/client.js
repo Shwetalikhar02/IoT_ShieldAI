@@ -29,6 +29,10 @@ async function request(method, path, body, { form } = {}) {
   }
   const isJson = (res.headers.get('content-type') || '').includes('json')
   const data = isJson ? await res.json() : await res.text()
+  if (res.ok && !isJson && /^\s*</.test(data)) {
+    // the static host answered with the SPA shell: no backend is behind this URL
+    throw new ApiError(0, API_URL ? `The API at ${API_URL} did not return JSON.` : 'No API configured for this deployment. Set VITE_API_URL to the backend URL and redeploy.')
+  }
   if (!res.ok) {
     if (res.status === 401 && token) {
       setToken(null)
