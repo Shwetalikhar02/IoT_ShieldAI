@@ -202,10 +202,23 @@ On the free plan the service sleeps after 15 minutes idle, so the first request 
 
 ### 3. Frontend: Vercel
 1. Use the repository root or `client/` as the project's Root Directory. Both work: the root `vercel.json` builds `client/` into `client/dist`, and `client/vercel.json` covers the other case.
-2. Under **Settings → Environment Variables**, add `VITE_API_URL = https://<service>.onrender.com` (no trailing slash), for Production and Preview.
-3. **Redeploy.** `VITE_API_URL` is compiled into the bundle, so changing it requires a new build.
+2. Under **Settings → Environment Variables**, add `BACKEND_URL = https://<service>.onrender.com` (no trailing slash), for Production and Preview.
+3. **Redeploy**, because Vercel applies changed variables only to new deployments.
 
-If the site loads but login says *"No API configured for this deployment"*, step 3.2 is missing. If it says *"Cannot reach the IoT ShieldAI API"*, the Render service is down or still waking up. For a custom domain, add it to `CLIENT_URL` on Render (comma separated; `*` wildcards are allowed).
+How the frontend finds the backend:
+- **Runtime lookup:** the Vercel function `/api/config` (in `client/api/`) tells the browser the `BACKEND_URL`, and the browser then talks to the backend directly.
+- **Forwarding:** any `/api/*` request that still reaches Vercel is forwarded to `BACKEND_URL`. Without one it gets a clear JSON error, never a bare 404/405.
+- **Alternatives:** the older build-time `VITE_API_URL` still works, and a value entered under **Server** on the sign-in page overrides both, for that browser only.
+
+**Troubleshooting sign-in.** Each message names the exact URL that answered:
+
+| Message | Meaning and fix |
+|---|---|
+| *returned 405 Method Not Allowed / 404 Not Found: this site has no backend connected* | The web host answered instead of the API. Set `BACKEND_URL` and redeploy, or enter the backend URL under **Server**. |
+| *…from a server that is not the IoT ShieldAI API* | The backend address points somewhere else, for example the frontend itself. Use the Render API service URL. |
+| *Cannot reach the IoT ShieldAI server* / *unreachable* | The Render service is down or still waking up (free plan: about 1 minute). |
+
+For a custom domain, add it to `CLIENT_URL` on Render (comma separated; `*` wildcards are allowed).
 
 ### Single container
 `docker compose --profile full up --build` serves the API and the built client together on :4000.
