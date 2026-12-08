@@ -17,7 +17,12 @@ export const config = {
   jwtSecret: env.JWT_SECRET || 'dev-only-insecure-secret-change-me',
   jwtExpiresIn: env.JWT_EXPIRES_IN || '7d',
   redisUrl: env.REDIS_URL || '',
-  clientUrl: (env.CLIENT_URL || 'http://localhost:5173').split(',').map((s) => s.trim()).filter(Boolean),
+  // Allowed browser origins (comma separated). Entries may use * wildcards, e.g. https://iot-shield-ai-*.vercel.app
+  clientUrl: (env.CLIENT_URL || 'http://localhost:5173,https://iot-shield-ai.vercel.app')
+    .split(',')
+    .map((s) => s.trim().replace(/\/+$/, ''))
+    .filter(Boolean)
+    .map((s) => (s.includes('*') ? new RegExp(`^${s.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[a-z0-9-]+')}$`) : s)),
   storageDir: path.resolve(SERVER_ROOT, env.STORAGE_DIR || 'storage'),
   samplesDir: path.resolve(REPO_ROOT, 'samples'),
   uploadMaxMb: num(env.UPLOAD_MAX_MB, 50),

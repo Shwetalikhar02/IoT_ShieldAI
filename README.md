@@ -121,11 +121,30 @@ npm run smoke    # end-to-end API run against a live server: scan → fix all �
 
 ## Deployment
 
-- **Backend → Render:** `render.yaml` builds `server/Dockerfile`. The image bundles gcc, cppcheck, flawfinder and clang-tidy, and runs the sandbox in `SANDBOX_MODE=local` because nested Docker is not available on Render.
-  - Set `MONGO_URI` (Atlas) and `CLIENT_URL` (your Vercel URL).
-  - Optionally set `REDIS_URL` and the `LLM_*` variables.
-- **Frontend → Vercel:** set the root directory to `client/` and `VITE_API_URL` to the Render URL. `client/vercel.json` handles SPA rewrites.
-- **Single container:** `docker compose --profile full up --build` serves the API and the built client on :4000.
+The analysis tools (gcc, sanitizers, cppcheck, flawfinder, clang-tidy) cannot run on Vercel, so the site is split in two: **backend on Render, frontend on Vercel**. The Render service also serves the built web app, so its own URL is a complete working site.
+
+### 1. Database: MongoDB Atlas (free M0)
+1. Create a cluster and a database user.
+2. Under **Network Access**, allow `0.0.0.0/0`, because Render's IP addresses are not fixed.
+3. Copy the connection string, e.g. `mongodb+srv://user:pass@cluster0.xxxx.mongodb.net/iot_shieldai`.
+
+### 2. Backend: Render
+1. In Render, go to **New → Blueprint** and pick this repository. Render reads `render.yaml` and creates the service `iot-shieldai-api` (Docker, free plan).
+2. When prompted, set `MONGO_URI` to the Atlas string. `JWT_SECRET` is generated for you, and `CLIENT_URL` already allows `https://iot-shield-ai.vercel.app` and its preview URLs.
+3. Optionally, set `LLM_API_URL`, `LLM_API_KEY` and `LLM_MODEL`. Without them, repair is rule-based only.
+4. Wait for the deploy, then open `https://<service>.onrender.com/api/health`. It should return `{"ok":true,"db":true,...}`. The demo users and project are seeded on first start.
+
+On the free plan the service sleeps after 15 minutes idle, so the first request after that takes about a minute.
+
+### 3. Frontend: Vercel
+1. Use the repository root or `client/` as the project's Root Directory. Both work: the root `vercel.json` builds `client/` into `client/dist`, and `client/vercel.json` covers the other case.
+2. Under **Settings → Environment Variables**, add `VITE_API_URL = https://<service>.onrender.com` (no trailing slash), for Production and Preview.
+3. **Redeploy.** `VITE_API_URL` is compiled into the bundle, so changing it requires a new build.
+
+If the site loads but login says *"No API configured for this deployment"*, step 3.2 is missing. If it says *"Cannot reach the IoT ShieldAI API"*, the Render service is down or still waking up. For a custom domain, add it to `CLIENT_URL` on Render (comma separated; `*` wildcards are allowed).
+
+### Single container
+`docker compose --profile full up --build` serves the API and the built client together on :4000.
 
 ## Docs
 
