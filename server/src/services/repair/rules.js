@@ -122,12 +122,12 @@ const FIXERS = [
   },
   {
     id: 'R-MEMCPY',
-    match: (line) => /\bmem(cpy|move)\s*\(/.test(line),
+    match: (line, f) => /\bmem(cpy|move)\s*\(/.test(line) && cweFamily(f.cwe) === 'bof',
     apply(ctx) {
       const c = findCall(ctx.content, ctx.idx, 'memcpy|memmove')
       if (!c || c.args.length !== 3) return null
       const [dst, src, n] = c.args
-      if (!isArray(dst, ctx.fnCode, ctx.projectCode)) return null
+      if (!isArray(dst, ctx.fnCode, ctx.projectCode) || /^\s*\d+[uUlL]*\s*$/.test(n)) return null
       const strCopy = n.replace(/\s+/g, '').match(/^strlen\((.+)\)\+1$/)
       if (strCopy && strCopy[1] === src.replace(/\s+/g, '')) {
         return { content: splice(ctx.content, c.start, c.end, `snprintf(${dst}, sizeof(${dst}), "%s", ${src})`), description: `The ${c.name}() copied a whole C string (strlen + 1) into ${dst}; replaced with snprintf() bounded by sizeof(${dst}), which always NUL-terminates.` }

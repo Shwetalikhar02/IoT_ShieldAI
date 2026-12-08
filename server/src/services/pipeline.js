@@ -9,12 +9,12 @@ import { logger } from '../utils/logger.js'
 import { config } from '../config.js'
 import { analyzeDirectory } from './scanner/index.js'
 import { securityScore, severitySummary } from './scanner/score.js'
-import { originalDir, patchedDir, loadManifest, walk, SOURCE_EXT } from './storage.js'
+import { originalDir, patchedDir, loadManifest, walk, SOURCE_EXT, copyDir } from './storage.js'
 import { applyRuleFix } from './repair/rules.js'
 import { llmRepair } from './repair/llmRepair.js'
 import { unifiedDiff } from './repair/diff.js'
 import { isAvailable as llmAvailable, chat, extractJson } from './llm/client.js'
-import { verifyCandidate } from './verifier/index.js'
+import { verifyCandidate, invalidateBaseline } from './verifier/index.js'
 import { explainPatch } from './explain/index.js'
 
 // ------------------------------------------------------------------ scoring
@@ -57,6 +57,10 @@ export async function processScan({ data }) {
       progress({ stage: 'llm-review', percent: 90, message: 'LLM second-pass review of findings' })
       findings = await llmReview(findings).catch(() => findings)
     }
+
+    // a new scan starts a new repair session: findings refer to the original code, so patches restart from it
+    await copyDir(originalDir(pid), patchedDir(pid))
+    invalidateBaseline(pid)
 
     await Finding.deleteMany({ scan: scan._id })
     const docs = await Finding.insertMany(findings.map((f) => ({ ...f, scan: scan._id, project: project._id, tools: f.tools, status: f.status || 'open' })))
@@ -227,7 +231,7 @@ export async function processRepair({ data }) {
     try {
       const v = patch.verification ? await Verification.findById(patch.verification) : null
       const e = await explainPatch({ finding, patch: { ...patch.toObject(), ruleDescription: lastCandidate?.description }, verification: v })
-      const ex = await Explanation.findOneAndUpdate({ patch: patch._id }, { ...e, cwe: finding.cwe }, { upsert: true, new: true })
+      const ex = await Explanation.findOneAndUpdate({ patch: patch._id }, { ...e, cwe: finding.cwe }, { upsert: true, returnDocument: 'after' })
       patch.explanation = ex._id
       await patch.save()
     } catch (e) {

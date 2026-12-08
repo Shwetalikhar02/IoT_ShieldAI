@@ -319,7 +319,12 @@ true`
     const targetKeys = new Set(beforeF.filter((f) => cweFamily(f.cwe) === fam && (f.snippet || '').replace(/\s+/g, ' ').trim() === targetText).map(findingKey))
     const rewritten = changedRegions(beforeContent, candidateContent)
     const [ra, rb] = mapLine(originalContent, candidateContent, origLine)
-    const stillThere = candF.filter((f) => cweFamily(f.cwe) === fam && (targetKeys.has(findingKey(f)) || (f.line >= ra && f.line <= rb) || rewritten.some(([a, b]) => f.line >= a && f.line <= b)))
+    const atTarget = candF.filter((f) => cweFamily(f.cwe) === fam && (targetKeys.has(findingKey(f)) || (f.line >= ra && f.line <= rb) || rewritten.some(([a, b]) => f.line >= a && f.line <= b)))
+    // flawfinder matches function names only (every memcpy is reported). When the finding was confirmed by a
+    // semantic tool that is now silent, a flawfinder-only report at the same spot is lexical residue, not the bug.
+    const semanticOrigin = (finding.tools || [finding.tool]).some((t) => t !== 'flawfinder')
+    const lexical = semanticOrigin ? atTarget.filter((f) => f.tools.every((t) => t === 'flawfinder')) : []
+    const stillThere = atTarget.filter((f) => !lexical.includes(f))
     void beforeLines
     const pool = new Map()
     for (const f of beforeF) pool.set(findingKey(f), (pool.get(findingKey(f)) || 0) + 1)
@@ -327,14 +332,14 @@ true`
     for (const f of candF) {
       const k = findingKey(f)
       if (pool.get(k)) pool.set(k, pool.get(k) - 1)
-      else if (!stillThere.includes(f)) fresh.push(f)
+      else if (!atTarget.includes(f)) fresh.push(f)
     }
     const rsOk = !stillThere.length && !fresh.length
     const fmt = (f) => `${f.severity.toUpperCase()} ${f.cwe || ''} ${f.file}:${f.line} [${f.tools.join('+')}] ${f.title} :: ${f.snippet}`
     set('staticRescan', {
       status: rsOk ? 'pass' : 'fail',
-      summary: `${file}: ${beforeF.length} → ${candF.length} findings. ${stillThere.length ? 'Original finding is STILL reported.' : 'Original finding is gone.'} ${fresh.length ? `${fresh.length} new finding(s) introduced.` : 'No new findings.'}`,
-      log: clip([`Before (${beforeF.length}):`, ...beforeF.map(fmt), '', `After (${candF.length}):`, ...candF.map(fmt), '', ...(stillThere.length ? ['STILL PRESENT:', ...stillThere.map(fmt)] : []), ...(fresh.length ? ['NEW:', ...fresh.map(fmt)] : [])].join('\n')),
+      summary: `${file}: ${beforeF.length} → ${candF.length} findings. ${stillThere.length ? 'Original finding is STILL reported.' : `Original finding is gone${lexical.length ? ' (flawfinder lexical match remains)' : ''}.`} ${fresh.length ? `${fresh.length} new finding(s) introduced.` : 'No new findings.'}`,
+      log: clip([`Before (${beforeF.length}):`, ...beforeF.map(fmt), '', `After (${candF.length}):`, ...candF.map(fmt), '', ...(stillThere.length ? ['STILL PRESENT:', ...stillThere.map(fmt)] : []), ...(lexical.length ? ['LEXICAL RESIDUE (flawfinder name match; the semantic checks no longer report it):', ...lexical.map(fmt)] : []), ...(fresh.length ? ['NEW:', ...fresh.map(fmt)] : [])].join('\n')),
       metrics: { before: beforeF.length, after: candF.length, stillPresent: stillThere.length, introduced: fresh.length },
       durationMs: now() - t0,
     })

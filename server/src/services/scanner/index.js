@@ -123,6 +123,11 @@ export async function analyzeDirectory(dir, opts = {}) {
   await step('flawfinder', 40, () => runFlawfinder(dir))
   await step('clang-tidy', 60, () => runClangTidy(dir, targets, ctx.includes, ctx.flags))
 
+  // flawfinder reports every memcpy/memmove lexically; one whose length is sizeof(...) is bounded by construction
+  const isLexicalNoise = (f) => f.tool === 'flawfinder' && /:mem(cpy|move)$/.test(f.ruleId) && /\bmem(cpy|move)\s*\([^;]*,\s*(sizeof\s*\(|\d+[uUlL]*\s*\))/.test(fileContents.get(f.file)?.split('\n')[f.line - 1] || '')
+  const kept = raw.filter((f) => !isLexicalNoise(f))
+  raw.length = 0
+  raw.push(...kept)
   onProgress({ stage: 'normalize', percent: 85, message: `Normalising and de-duplicating ${raw.length} raw findings` })
   const findings = finalize(dedupe(raw), fileContents)
   return { findings, tools: toolRuns, rawCount: raw.length }

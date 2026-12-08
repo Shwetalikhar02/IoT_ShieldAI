@@ -82,8 +82,10 @@ export function runRules(file, code) {
       } else if (fn === 'gets') {
         push(line, col, 'CWE-242', 'critical', 'SR-GETS', 'Use of gets()',
           'gets() cannot limit input length and always allows buffer overflow. It was removed from C11.')
-      } else if ((fn === 'memcpy' || fn === 'memmove') && args.length === 3 && !looksBounded(args[2])) {
-        const guarded = lines.slice(Math.max(0, idx - 4), idx).some((l) => /\bif\s*\(.*[<>]/.test(l) && args[2].split(/\W+/).some((t) => t.length > 1 && l.includes(t)))
+      } else if ((fn === 'memcpy' || fn === 'memmove') && args.length === 3 && !looksBounded(args[2]) && !/^\s*\d+[uUlL]*\s*$/.test(args[2])) {
+        // bounded if a nearby earlier line compares/clamps one of the length's identifiers (if-guard, ternary, MIN, sizeof)
+        const toks = args[2].split(/\W+/).filter((t) => /^[A-Za-z_]\w*$/.test(t) && !['sizeof', 'strlen'].includes(t))
+        const guarded = lines.slice(Math.max(0, idx - 6), idx).some((l) => toks.some((t) => new RegExp(`\\b${t}\\b`).test(l)) && /[<>]|\bsizeof\b|\bMIN\b|\bmin\s*\(/.test(l))
         if (!guarded) {
           push(line, col, 'CWE-120', 'high', 'SR-MEMCPY', `${fn}() length not bounded by destination size`,
             `${fn}(${args[0]}, ${args[1]}, ${args[2]}): the length is derived from the source and is never compared against the size of ${args[0]}.`)
@@ -118,6 +120,19 @@ export function runRules(file, code) {
       if (/\*/.test(stripped) && /[a-z_]\w*/i.test(stripped.replace(/\bS\b/g, '')) && !/^\s*\d+\s*\*\s*\d+\s*$/.test(stripped)) {
         push(line, mm.index + 1, 'CWE-190', 'high', 'SR-ALLOC-MUL', 'Unchecked multiplication in allocation size',
           `${mm[1]}(${size}): the size multiplication can wrap around, allocating a buffer smaller than the data later written to it (heap overflow).`)
+      }
+    }
+    // --- allocation result used without NULL check ---
+    const alloc = ln.match(/(?:^|[\s(*])((?:[A-Za-z_]\w*)(?:\s*(?:->|\.)\s*[A-Za-z_]\w*)*)\s*=\s*(?:\([^()]*\)\s*)?(malloc|calloc|realloc|strdup)\s*\(.*;\s*$/)
+    if (alloc) {
+      const v = alloc[1].replace(/\s+/g, '')
+      const esc = v.replace(/[.*+?^${}()|[\]\\>-]/g, '\\$&')
+      const next = lines.slice(idx + 1, idx + 6).filter((l) => l.trim()).slice(0, 3).join('\n')
+      const checked = new RegExp(`(!\\s*\\(?\\s*${esc}\\b|\\b${esc}\\s*[!=]=\\s*NULL|NULL\\s*[!=]=\\s*${esc}\\b|if\\s*\\(\\s*${esc}\\s*\\)|assert\\s*\\(\\s*${esc})`).test(next)
+      const used = new RegExp(`\\b${esc}\\b`).test(next)
+      if (!checked && used) {
+        push(line, ln.indexOf(alloc[2]) + 1, 'CWE-690', 'medium', 'SR-UNCHECKED-ALLOC', `${alloc[2]}() result used without NULL check`,
+          `'${v}' receives the result of ${alloc[2]}() and is used without checking for NULL. On allocation failure (common on memory-constrained IoT devices) this dereferences NULL and crashes the firmware.`)
       }
     }
     // --- hard-coded credentials ---

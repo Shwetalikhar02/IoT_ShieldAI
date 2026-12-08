@@ -89,7 +89,7 @@ const TIDY_CHECKS = [
 ].join(',')
 const TIDY_CWE = [
   [/insecureAPI\.strcpy/, 'CWE-120'], [/insecureAPI\.gets/, 'CWE-242'], [/unix\.Malloc/, null], [/NullDereference|null-dereference/i, 'CWE-476'],
-  [/cert-err34-c/, 'CWE-190'], [/ArrayBound|OutOfBound|bugprone-not-null-terminated/i, 'CWE-787'], [/unix\.cstring\.BadSizeArg/, 'CWE-120'],
+  [/cert-err34-c/, 'CWE-190'], [/bugprone-not-null-terminated/, 'CWE-170'], [/ArrayBound|OutOfBound/i, 'CWE-787'], [/unix\.cstring\.BadSizeArg/, 'CWE-120'],
   [/bugprone-sizeof/, 'CWE-467'], [/cert-msc30-c|cert-msc50-cpp|cert-msc32-c/, 'CWE-338'], [/cert-env33-c/, 'CWE-78'], [/core\.uninitialized|UndefReturn/, 'CWE-457'],
   [/bugprone-suspicious-memory-comparison|cert-exp42-c/, 'CWE-758'], [/core\.DivideZero/, 'CWE-369'], [/StackAddressEscape/, 'CWE-562'], [/bugprone-signed-char-misuse|cert-str34-c/, 'CWE-704'],
 ]

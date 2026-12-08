@@ -9,6 +9,7 @@ export const CWE_INFO = {
   'CWE-126': { title: 'Buffer Over-read', severity: 'high', family: 'bof' },
   'CWE-242': { title: 'Use of Inherently Dangerous Function (gets)', severity: 'critical', family: 'bof' },
   'CWE-676': { title: 'Use of Potentially Dangerous Function', severity: 'medium', family: 'bof' },
+  'CWE-170': { title: 'Improper Null Termination', severity: 'low', family: 'term' },
   'CWE-134': { title: 'Use of Externally-Controlled Format String', severity: 'high', family: 'fmt' },
   'CWE-190': { title: 'Integer Overflow or Wraparound', severity: 'high', family: 'int' },
   'CWE-191': { title: 'Integer Underflow', severity: 'high', family: 'int' },

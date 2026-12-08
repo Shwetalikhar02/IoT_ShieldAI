@@ -39,7 +39,7 @@ r.patch('/users/:id', requireAuth, requireRole('admin'), asyncHandler(async (req
   const { role } = req.body || {}
   if (!ROLES.includes(role)) throw new HttpError(400, `role must be one of ${ROLES.join(', ')}`)
   if (String(req.params.id) === String(req.user._id) && role !== 'admin') throw new HttpError(400, 'You cannot demote yourself')
-  const u = await User.findByIdAndUpdate(req.params.id, { role }, { new: true })
+  const u = await User.findByIdAndUpdate(req.params.id, { role }, { returnDocument: 'after' })
   if (!u) throw new HttpError(404, 'User not found')
   res.json({ user: u.toSafeJSON() })
 }))

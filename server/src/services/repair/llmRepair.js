@@ -53,7 +53,9 @@ ${previousAttempt ? `\nYour previous attempt:\n\`\`\`c\n${previousAttempt}\n\`\`
 Return only the fixed ${region.kind === 'function' ? 'function, keep the same signature and behavior, no new dependencies' : 'code region (same lines, fixed)'}.`
 
   const text = await chat([{ role: 'system', content: SYSTEM }, { role: 'user', content: user }])
-  const fixed = extractCode(text).replace(/\n$/, '')
+  const crlf = content.includes('\r\n')
+  let fixed = extractCode(text).replace(/\r\n/g, '\n').replace(/\n$/, '')
+  if (crlf) fixed = fixed.replace(/\n/g, '\r\n')
   if (!fixed.trim()) throw new Error('LLM returned no code')
   if (region.kind === 'function' && !new RegExp(`\\b${region.name}\\s*\\(`).test(fixed)) {
     throw new Error(`LLM output does not contain function ${region.name}()`)

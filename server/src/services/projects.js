@@ -45,7 +45,7 @@ export async function createProject({ owner, name, description, uploadedFiles = 
     if (githubUrl) return await ingest(project, await fetchGithub(githubUrl))
     if (pasted) {
       const fname = (pastedName || 'main.c').replace(/[^\w.-]/g, '_')
-      return await ingest(project, [{ path: /\.(c|h|cpp|cc|hpp|ino)$/i.test(fname) ? fname : `${fname}.c`, content: Buffer.from(pasted) }])
+      return await ingest(project, [{ path: /\.(c|h|cpp|cc|hpp|ino)$/i.test(fname) ? fname : `${fname}.c`, content: Buffer.from(String(pasted).replace(/\r\n/g, '\n')) }])
     }
     const entries = []
     for (const f of uploadedFiles) {

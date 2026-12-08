@@ -1,0 +1,29 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html, body, #root { height: 100%; }
+  ::selection { background: rgb(34 211 238 / 0.3); }
+  * { scrollbar-width: thin; scrollbar-color: #334155 transparent; }
+}
+
+@layer components {
+  .card { @apply rounded-xl border border-slate-800 bg-ink-900/80 shadow-sm; }
+  .card-h { @apply flex items-center justify-between gap-3 border-b border-slate-800 px-4 py-3; }
+  .card-t { @apply text-sm font-semibold text-slate-100; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-primary { @apply btn bg-cyan-500 text-ink-950 hover:bg-cyan-400; }
+  .btn-secondary { @apply btn border border-slate-700 bg-slate-800/60 text-slate-200 hover:bg-slate-700/60; }
+  .btn-ghost { @apply btn text-slate-300 hover:bg-slate-800; }
+  .btn-danger { @apply btn border border-red-900 bg-red-950/40 text-red-300 hover:bg-red-900/40; }
+  .input { @apply w-full rounded-lg border border-slate-700 bg-ink-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500; }
+  .label { @apply mb-1 block text-xs font-medium uppercase tracking-wide text-slate-400; }
+  .chip { @apply inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium; }
+  .tab { @apply flex items-center gap-2 border-b-2 border-transparent px-3 py-2.5 text-sm text-slate-400 hover:text-slate-200; }
+  .tab-active { @apply border-cyan-400 text-cyan-300; }
+  .mono { @apply font-mono; }
+}
+
+.monaco-hl-line { background: rgba(239, 68, 68, 0.18); }
+.monaco-hl-glyph { background: #ef4444; width: 4px !important; margin-left: 3px; border-radius: 2px; }
