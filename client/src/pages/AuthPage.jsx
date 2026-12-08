@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ShieldCheck, ScanSearch, Wrench, FlaskConical, MessageSquareText, Router } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { ErrorBox, Spinner } from '../components/ui'
+import ServerStatus from '../components/ServerStatus'
 
 const DEMO = [
   { role: 'Developer', email: 'dev@shieldai.dev', password: 'Dev@12345' },
@@ -92,6 +93,7 @@ export default function AuthPage({ mode }) {
               </div>
             </div>
           )}
+          <ServerStatus />
           <div className="mt-6 text-sm text-slate-500">
             {mode === 'login' ? <>No account? <Link className="text-cyan-400 hover:underline" to="/register">Register</Link></> : <>Already registered? <Link className="text-cyan-400 hover:underline" to="/login">Sign in</Link></>}
           </div>

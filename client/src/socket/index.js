@@ -1,15 +1,18 @@
 import { io } from 'socket.io-client'
 import { useEffect, useRef } from 'react'
-import { API_URL, getToken } from '../api/client'
+import { getApiUrl, getToken } from '../api/client'
 
 let socket = null
 
 export function getSocket() {
   if (!socket) {
-    socket = io(API_URL || undefined, { auth: { token: getToken() }, transports: ['websocket', 'polling'] })
+    socket = io(getApiUrl() || undefined, { auth: { token: getToken() }, transports: ['websocket', 'polling'] })
   }
   return socket
 }
+
+// a new backend address means a new connection
+if (typeof window !== 'undefined') window.addEventListener('shieldai:api-changed', () => disconnectSocket())
 
 export function disconnectSocket() {
   socket?.disconnect()
