@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { LayoutDashboard, FolderPlus, Router as RouterIcon, FileBarChart2, Users, LogOut, ShieldCheck, Cpu } from 'lucide-react'
+import { LayoutDashboard, FolderPlus, Router as RouterIcon, FileBarChart2, Users, LogOut, ShieldCheck, Cpu, Network } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useApi } from '../hooks/useApi'
 
@@ -8,6 +8,7 @@ const nav = [
   { to: '/projects/new', label: 'New project', icon: FolderPlus, roles: ['admin', 'developer'] },
   { to: '/fleet', label: 'IoT Fleet', icon: RouterIcon },
   { to: '/reports', label: 'Reports', icon: FileBarChart2 },
+  { to: '/cluster', label: 'Cluster', icon: Network },
   { to: '/admin/users', label: 'Users & roles', icon: Users, roles: ['admin'] },
 ]
 

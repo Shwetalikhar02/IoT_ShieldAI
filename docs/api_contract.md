@@ -44,6 +44,8 @@ Every endpoint takes `Authorization: Bearer <jwt>`, except `/api/health`, `/api/
 | GET | /api/health | public |
 | GET | /api/system | any (tool availability, LLM status, queue mode, sandbox mode) |
 | GET | /api/samples | any |
+| GET | /api/cluster | any (nodes with heartbeats, slots, running jobs, throughput; queue depths; object-store stats) |
+| GET | /api/metrics | Prometheus text format; requires `Authorization: Bearer $METRICS_TOKEN` when that variable is set |
 
 ## Socket.io
 The client emits `join` / `leave` with `{projectId}` to subscribe to `project:<id>`, and every client is in the `fleet` room.

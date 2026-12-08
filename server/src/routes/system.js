@@ -7,7 +7,10 @@ import { asyncHandler } from '../utils/http.js'
 import { config } from '../config.js'
 import { llmStatus, isAvailable } from '../services/llm/client.js'
 import { sandboxMode, toolAvailable } from '../services/sandbox.js'
-import { queueMode } from '../queue.js'
+import { queueMode, queueCounts } from '../queue.js'
+import { clusterState } from '../services/cluster.js'
+import { render as renderMetrics } from '../services/metrics.js'
+import { objectStats } from '../services/store/objects.js'
 
 const r = Router()
 
@@ -20,6 +23,24 @@ r.get('/system', requireAuth, asyncHandler(async (req, res) => {
   for (const t of ['gcc', 'g++', 'clang', 'cppcheck', 'flawfinder', 'clang-tidy']) tools[t] = await toolAvailable(t, tmp)
   if (req.query.checkLlm) await isAvailable()
   res.json({ sandbox: sandboxMode(), queue: queueMode(), llm: llmStatus(), tools, maxAttempts: config.repair.maxAttempts })
+}))
+
+/** Live view of the processing cluster: every API/worker node (heartbeat) and queue depths. */
+r.get('/cluster', requireAuth, asyncHandler(async (req, res) => {
+  res.json({ ...(await clusterState()), objects: objectStats() })
+}))
+
+/** Prometheus scrape endpoint for this node. Protect with METRICS_TOKEN (Bearer) when exposed publicly. */
+r.get('/metrics', asyncHandler(async (req, res) => {
+  if (process.env.METRICS_TOKEN && req.headers.authorization !== `Bearer ${process.env.METRICS_TOKEN}`) return res.status(401).end()
+  const counts = await queueCounts()
+  const o = objectStats()
+  const gauges = [
+    { name: 'shield_queue_jobs', help: 'Jobs per queue and state (cluster-wide with BullMQ)', samples: Object.entries(counts).flatMap(([q, c]) => Object.entries(c).map(([state, value]) => ({ labels: { queue: q, state }, value }))) },
+    { name: 'shield_object_store_ops', help: 'Object store operations on this node', samples: ['puts', 'dedupedPuts', 'gets', 'cacheHits', 'bytesWritten'].map((k) => ({ labels: { op: k, backend: o.backend }, value: o[k] })) },
+    { name: 'shield_process_rss_bytes', help: 'Resident memory', samples: [{ labels: {}, value: process.memoryUsage().rss }] },
+  ]
+  res.type('text/plain; version=0.0.4').send(renderMetrics(gauges))
 }))
 
 r.get('/samples', requireAuth, asyncHandler(async (req, res) => {

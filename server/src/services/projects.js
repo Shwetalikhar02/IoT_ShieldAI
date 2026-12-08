@@ -4,17 +4,24 @@ import path from 'node:path'
 import { Project } from '../models/index.js'
 import { HttpError } from '../utils/http.js'
 import { config } from '../config.js'
-import { originalDir, patchedDir, projectDir, writeFiles, zipEntries, describeFiles, sourceFiles, copyDir, walk } from './storage.js'
+import { projectDir, writeFiles, zipEntries, describeFiles, sourceFiles, walk } from './storage.js'
+import { commitDir } from './store/trees.js'
+
+// uploads are unpacked into a node-local staging dir, then committed to the shared object store
+const stagingDir = (id) => path.join(projectDir(id), 'staging')
 
 export async function finalizeProject(project) {
-  const files = await describeFiles(originalDir(project._id))
+  const files = await describeFiles(stagingDir(project._id))
   const src = sourceFiles(files)
   if (!src.length) {
     await fs.rm(projectDir(project._id), { recursive: true, force: true })
     await Project.deleteOne({ _id: project._id })
     throw new HttpError(400, 'No C/C++ source files (.c, .h, .cpp, .hpp, .cc, .ino) were found in the upload')
   }
-  await copyDir(originalDir(project._id), patchedDir(project._id))
+  const tree = await commitDir(stagingDir(project._id))
+  await fs.rm(stagingDir(project._id), { recursive: true, force: true })
+  project.originalTree = tree
+  project.patchedTree = tree
   project.files = files
   project.loc = src.reduce((s, f) => s + f.loc, 0)
   project.language = src.some((f) => f.language === 'cpp') ? (src.some((f) => f.language === 'c') ? 'c/c++' : 'cpp') : 'c'
@@ -23,7 +30,7 @@ export async function finalizeProject(project) {
 }
 
 async function ingest(project, entries) {
-  const n = await writeFiles(originalDir(project._id), entries)
+  const n = await writeFiles(stagingDir(project._id), entries)
   if (!n) {
     await Project.deleteOne({ _id: project._id })
     throw new HttpError(400, 'Upload contained no supported files')

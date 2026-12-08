@@ -12,7 +12,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { config } from '../../config.js'
 import { runInSandbox, sandboxMode, shq } from '../sandbox.js'
-import { originalDir, patchedDir, projectDir, copyDir, makeWorkspace, removeDir, walk, loadManifest, SOURCE_EXT } from '../storage.js'
+import { projectDir, copyDir, makeWorkspace, removeDir, walk, loadManifest, SOURCE_EXT } from '../storage.js'
 import { analyzeDirectory } from '../scanner/index.js'
 import { cweFamily } from '../scanner/cwe.js'
 import { findFunctions } from '../../utils/cparse.js'
@@ -93,15 +93,27 @@ function buildCmd(plan, { asan, out }) {
   return `${plan.cc} ${sh([...opt, ...plan.flags, ...inc, ...extra, '-w', ...plan.sources, '-o', out, ...plan.libs])}`
 }
 
-/** Build + run the ORIGINAL project once per plan; cached in memory. */
+/** Copy a snapshot into a private, writable workspace directory. */
+async function copySnapshot(src, dst) {
+  await copyDir(src, dst)
+  await fs.rm(path.join(dst, '.complete'), { force: true })
+}
+
+/**
+ * Build + run the ORIGINAL project once per (original tree, plan); cached in memory per node.
+ * Keyed by content (the snapshot dir name is the tree hash), so it is never stale and needs no
+ * invalidation: a new upload or a new scan of changed code has a different original tree.
+ */
 const baselineCache = new Map()
-async function getBaseline(projectId, plan, planKey) {
-  const key = `${projectId}:${planKey}`
+const BASELINE_CACHE_MAX = 64
+async function getBaseline(projectId, originalRoot, plan, planKey) {
+  const key = `${path.basename(originalRoot)}:${planKey}`
   if (!baselineCache.has(key)) {
+    if (baselineCache.size >= BASELINE_CACHE_MAX) baselineCache.delete(baselineCache.keys().next().value)
     baselineCache.set(key, (async () => {
-      const dir = path.join(projectDir(projectId), 'baseline', crypto.createHash('sha1').update(planKey).digest('hex').slice(0, 10))
+      const dir = path.join(projectDir(projectId), 'baseline', crypto.createHash('sha1').update(key).digest('hex').slice(0, 12))
       await removeDir(dir)
-      await copyDir(originalDir(projectId), path.join(dir, 'cand'))
+      await copySnapshot(originalRoot, path.join(dir, 'cand'))
       if (plan.harness) await fs.writeFile(path.join(dir, 'cand', plan.sources.at(-1)), plan.harness.source)
       await prepareTests(dir, plan)
       const script = `mkdir -p out
@@ -132,9 +144,6 @@ true`
   return baselineCache.get(key)
 }
 
-export function invalidateBaseline(projectId) {
-  for (const k of baselineCache.keys()) if (k.startsWith(`${projectId}:`)) baselineCache.delete(k)
-}
 
 /** Rescan cache for "before" versions (keyed by file + content hash). */
 const rescanCache = new Map()
@@ -155,7 +164,7 @@ const findingKey = (f) => `${cweFamily(f.cwe)}|${(f.snippet || '').replace(/\s+/
  * @param {string} o.candidateContent
  * @param {(step:string, data:object)=>void} [o.onStep]
  */
-export async function verifyCandidate({ project, finding, file, beforeContent, candidateContent, onStep = () => {} }) {
+export async function verifyCandidate({ project, finding, file, beforeContent, candidateContent, originalRoot, beforeRoot, onStep = () => {} }) {
   const projectId = String(project._id)
   const steps = Object.fromEntries(STEPS.map((s) => [s, { status: 'pending' }]))
   const logs = []
@@ -166,13 +175,13 @@ export async function verifyCandidate({ project, finding, file, beforeContent, c
   }
   const skipRest = (from, why) => STEPS.slice(STEPS.indexOf(from)).forEach((s) => steps[s].status === 'pending' && set(s, { status: 'skipped', summary: why }))
 
-  const manifest = await loadManifest(originalDir(projectId))
-  const originalContent = await fs.readFile(path.join(originalDir(projectId), file), 'utf8').catch(() => beforeContent)
+  const manifest = await loadManifest(originalRoot)
+  const originalContent = await fs.readFile(path.join(originalRoot, file), 'utf8').catch(() => beforeContent)
   const ws = await makeWorkspace(projectId, 'verify')
   try {
-    await copyDir(patchedDir(projectId), path.join(ws, 'cand'))
+    await copySnapshot(beforeRoot, path.join(ws, 'cand'))
     await fs.writeFile(path.join(ws, 'cand', file), candidateContent)
-    await copyDir(patchedDir(projectId), path.join(ws, 'before'))
+    await copySnapshot(beforeRoot, path.join(ws, 'before'))
     await fs.writeFile(path.join(ws, 'before', file), beforeContent)
 
     const files = await walk(path.join(ws, 'cand'))
@@ -235,7 +244,7 @@ export async function verifyCandidate({ project, finding, file, beforeContent, c
       t0 = now()
       if (plan.harness) await fs.writeFile(path.join(ws, 'cand', plan.sources.at(-1)), plan.harness.source)
       await prepareTests(ws, plan)
-      ;[base] = await Promise.all([getBaseline(projectId, basePlan, planKey)])
+      ;[base] = await Promise.all([getBaseline(projectId, originalRoot, basePlan, planKey)])
       const script = `mkdir -p out
 cd cand
 ${buildCmd(plan, { asan: true, out: '../out/asan' })} > ../out/asan_build.log 2>&1 || echo ASAN_BUILD_FAIL

@@ -9,9 +9,18 @@ Upload C/C++ IoT firmware and IoT ShieldAI will:
 5. **Report** the security score before and after, and export a PDF/Markdown report plus a zip of the patched firmware.
 6. **Deploy** the result in a simulated over-the-air (OTA) rollout to a device fleet, with live progress over Socket.io.
 
+It is built as a **distributed job-processing system**:
+- **Separate tiers:** a stateless API tier and a horizontally scalable worker tier (BullMQ on Redis).
+- **Shared storage:** a content-addressed object store in MongoDB GridFS, with immutable, versioned file trees.
+- **Safe parallel repairs:** per-file leases with failure detection, compare-and-swap commits and exactly-once recovery.
+- **Observability:** live cluster telemetry and Prometheus metrics.
+
+See [Architecture](#architecture-distributed-processing).
+
 ```
 client/   React + Vite + Tailwind + Monaco diff + Recharts + socket.io-client   (deploy: Vercel)
 server/   Node + Express + Mongoose + Socket.io + JWT + Multer + BullMQ/Redis  (deploy: Render, Docker)
+          ROLE=all | api | worker  (one codebase, three process roles)
 sandbox/  Docker image with gcc/clang, ASan/UBSan, cppcheck, flawfinder, clang-tidy
 samples/  mqtt-gateway: an intentionally vulnerable firmware for the offline demo
 ```
@@ -91,6 +100,60 @@ When a step fails, its log is fed back into the next attempt.
 
 The findings left unfixed need an LLM or a human: the use-after-free crosses function boundaries, and one is a size computation the rules don't cover. They are marked *needs manual review* instead of being "fixed" by a patch that hasn't been verified.
 
+## Architecture: distributed processing
+
+```
+browser ──REST──► API nodes (ROLE=api) ──enqueue──► Redis (BullMQ) ──► worker nodes (ROLE=worker) × N
+   ▲                 │  Socket.io + redis adapter          ▲                 │ scan · repair · sandboxed verify
+   └──── events ─────┴──────────── redis pub/sub ◄─────────┼─────────────────┘ (redis emitter)
+                     MongoDB: documents · GridFS objects (SHA-256) · leases · node heartbeats
+```
+
+| Concern | Design |
+|---|---|
+| **Scale-out** | API and workers are separate processes. Any number of `ROLE=worker` nodes compete for jobs, with no configuration changes. `ROLE=all` keeps a single-node deployment simple. |
+| **Storage** | Content-addressed object store (SHA-256), with GridFS as a shared backend and a local read-through cache on each node. Duplicate files are stored once, and every read is hash-checked. A project version is an immutable tree hash (like a git tree). Workers check out snapshots by tree hash, so there is no shared disk and no stale cache. |
+| **Concurrency** | Different files are repaired in parallel. Repairs of the same file are serialized by a MongoDB lease, which is renewed while held and taken over when the holder's heartbeat is stale. Commits are compare-and-swap on the file's content hash. |
+| **Fault tolerance** | A crashed worker's job is redelivered (BullMQ stall detection). Commits are exactly-once: the applied-patch record is written in the same atomic update as the file. Stale work is reaped. |
+| **Observability** | Node registry with 5 s heartbeats, a live **Cluster** page, `GET /api/cluster`, and a Prometheus endpoint at `GET /api/metrics`. |
+
+Details, failure table and data model: [docs/architecture.md](docs/architecture.md).
+
+### Scaling and fault-tolerance results (measured)
+
+`npm run loadtest` ran 4 copies of the demo firmware (40 findings), scanned and repaired concurrently. Each run used one API plus N workers, each worker with 1 repair slot, all on one 4-vCPU VM, with no LLM:
+
+| Workers | Wall time | Repair throughput | Speed-up | Fixed and verified |
+|---|---|---|---|---|
+| 1 | 64.5 s | 42 findings/min | 1.0× | 40/40 |
+| 2 | 32.8 s | 83 findings/min | 1.95× | 40/40 |
+| 3 | 26.0 s | 108 findings/min | 2.55× | 40/40 |
+
+The 3rd worker adds less because all workers share 4 vCPUs. On separate hosts, each worker brings its own CPUs.
+
+**Chaos:** `CHAOS=1 npm run loadtest` SIGKILLs a busy worker mid-run. All 40/40 were still fixed and verified:
+- The dead worker's file lease was taken over once its heartbeat went stale.
+- Its job was redelivered after about 30 s.
+
+**Fault injection:** `FAULT_INJECT=crash-after-commit` kills a worker *between* committing a patch and recording it. The redelivered job detects the applied patch and completes it instead of redoing it (10/10 fixed).
+
+### Run a cluster locally
+
+```bash
+npm run infra                                   # mongo + redis
+```
+```bash
+cd server && ROLE=api npm start                 # API on :4000
+```
+```bash
+cd server && ROLE=worker SEED_ON_START=false npm start   # run in as many terminals as you want workers
+```
+```bash
+npm run loadtest                                # PROJECTS=4 by default; add CHAOS=1 to kill a worker mid-run
+```
+
+Or run it all in containers: `docker compose --profile full up --build --scale worker=3`.
+
 ## LLM configuration (`server/.env`)
 
 The server works with any OpenAI-compatible chat endpoint:
@@ -112,7 +175,8 @@ The server checks whether the endpoint is reachable (the result is cached for 60
 ## Tests
 
 ```bash
-npm test         # unit tests: repair rules and the verifier rejecting bad patches
+npm test         # unit tests: repair rules, the verifier rejecting bad patches, and the distributed
+                 # primitives against MongoDB (CAS race, exactly-once commit, lease takeover, dedupe)
 ```
 
 ```bash

@@ -14,6 +14,7 @@ import ExplainTab from './pages/project/ExplainTab'
 import ReportTab from './pages/project/ReportTab'
 import Fleet from './pages/Fleet'
 import Reports from './pages/Reports'
+import Cluster from './pages/Cluster'
 import AdminUsers from './pages/AdminUsers'
 
 function Protected({ children, roles }) {
@@ -43,6 +44,7 @@ export default function App() {
         </Route>
         <Route path="fleet" element={<Fleet />} />
         <Route path="reports" element={<Reports />} />
+        <Route path="cluster" element={<Cluster />} />
         <Route path="admin/users" element={<Protected roles={['admin']}><AdminUsers /></Protected>} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

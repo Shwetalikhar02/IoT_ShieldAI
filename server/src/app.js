@@ -14,12 +14,14 @@ import findingRoutes from './routes/findings.js'
 import patchRoutes from './routes/patches.js'
 import systemRoutes from './routes/system.js'
 import { devices, deployments } from './routes/fleet.js'
+import { httpMetrics } from './services/metrics.js'
 
 export function createApp() {
   const app = express()
   app.disable('x-powered-by')
   app.use(cors({ origin: config.clientUrl, credentials: true }))
   app.use(express.json({ limit: '5mb' }))
+  app.use('/api', httpMetrics)
   if (config.nodeEnv !== 'test') app.use(morgan('dev', { skip: (req) => req.path === '/api/health' }))
 
   app.use('/api/auth', authRoutes)

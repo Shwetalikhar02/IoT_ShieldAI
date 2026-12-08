@@ -6,11 +6,11 @@ import { requireAuth, requireRole, canReadProject, canWriteProject } from '../mi
 import { asyncHandler, HttpError } from '../utils/http.js'
 import { config } from '../config.js'
 import { createProject } from '../services/projects.js'
-import { originalDir, patchedDir, projectDir, readText, zipDir, languageOf } from '../services/storage.js'
+import { projectDir, languageOf } from '../services/storage.js'
+import { readTreeFile, zipTree } from '../services/store/trees.js'
 import { enqueue } from '../queue.js'
 import { collectReport, toMarkdown, toPdf } from '../services/report/index.js'
 import { severitySummary } from '../services/scanner/score.js'
-import { invalidateBaseline } from '../services/verifier/index.js'
 
 const r = Router()
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: config.uploadMaxMb * 1024 * 1024, files: 200 } })
@@ -38,7 +38,7 @@ r.use(requireAuth)
 
 r.get('/', asyncHandler(async (req, res) => {
   const q = req.user.role === 'developer' ? { owner: req.user._id } : {}
-  const projects = await Project.find(q).sort({ updatedAt: -1 }).populate('owner', 'name email').lean()
+  const projects = await Project.find(q, { originalTree: 0, patchedTree: 0 }).sort({ updatedAt: -1 }).populate('owner', 'name email').lean()
   const out = []
   for (const p of projects) out.push({ ...p, files: undefined, fileCount: p.files.length, stats: await stats(p) })
   res.json({ projects: out })
@@ -52,7 +52,7 @@ r.post('/', requireRole('admin', 'developer'), upload.array('files'), asyncHandl
   })
   if (b.autoScan === 'true' || b.autoScan === true) {
     const scan = await Scan.create({ project: project._id, requestedBy: req.user._id })
-    await enqueue('scan', { scanId: String(scan._id) })
+    await enqueue('scan', { scanId: String(scan._id), label: `scan ${project.name}` }, { jobId: `scan-${scan._id}` })
   }
   res.status(201).json({ project })
 }))
@@ -70,7 +70,6 @@ r.delete('/:id', asyncHandler(async (req, res) => {
   await Patch.deleteMany({ project: project._id })
   await Scan.deleteMany({ project: project._id })
   await project.deleteOne()
-  invalidateBaseline(project._id)
   await fs.rm(projectDir(project._id), { recursive: true, force: true })
   res.json({ ok: true })
 }))
@@ -80,7 +79,8 @@ r.get('/:id/file', asyncHandler(async (req, res) => {
   const rel = String(req.query.path || '')
   if (!project.files.some((f) => f.path === rel)) throw new HttpError(404, 'File not found')
   const version = req.query.version === 'original' ? 'original' : 'patched'
-  const content = await readText(version === 'original' ? originalDir(project._id) : patchedDir(project._id), rel)
+  const content = await readTreeFile(version === 'original' ? project.originalTree : project.patchedTree, rel)
+  if (content === null) throw new HttpError(404, 'File not found')
   res.json({ path: rel, version, language: languageOf(rel), content })
 }))
 
@@ -91,7 +91,7 @@ r.post('/:id/scan', requireRole('admin', 'developer'), asyncHandler(async (req, 
   const scan = await Scan.create({ project: project._id, requestedBy: req.user._id })
   project.status = 'scanning'
   await project.save()
-  await enqueue('scan', { scanId: String(scan._id) })
+  await enqueue('scan', { scanId: String(scan._id), label: `scan ${project.name}` }, { jobId: `scan-${scan._id}` })
   res.status(202).json({ scan })
 }))
 
@@ -131,7 +131,7 @@ r.get('/:id/report', asyncHandler(async (req, res) => {
 r.get('/:id/download', asyncHandler(async (req, res) => {
   const project = await loadProject(req)
   const version = req.query.version === 'original' ? 'original' : 'patched'
-  const buf = await zipDir(version === 'original' ? originalDir(project._id) : patchedDir(project._id))
+  const buf = await zipTree(version === 'original' ? project.originalTree : project.patchedTree)
   res.setHeader('Content-Type', 'application/zip')
   res.setHeader('Content-Disposition', `attachment; filename="${project.name.replace(/[^\w-]+/g, '_')}-${version}.zip"`)
   res.send(buf)

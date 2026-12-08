@@ -38,10 +38,12 @@ export async function queueRepair(finding, project, opts = {}) {
   if (!patch) patch = await Patch.create({ finding: finding._id, project: project._id, file: finding.file, status: 'queued' })
   else Object.assign(patch, { status: 'queued', error: undefined })
   await patch.save()
+  // a new repair request is a new commit intent (exactly-once applies per request, see commitPatchedFile)
+  await Project.updateOne({ _id: project._id }, { $pull: { appliedPatches: patch._id } })
   finding.status = 'fixing'
   finding.patch = patch._id
   await finding.save()
-  await enqueue('repair', { findingId: String(finding._id), patchId: String(patch._id), ...opts })
+  await enqueue('repair', { findingId: String(finding._id), patchId: String(patch._id), label: `${finding.cwe} ${finding.file}:${finding.line}`, ...opts })
   return patch
 }
 
